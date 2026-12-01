@@ -72,7 +72,7 @@ func (s *Server) handleExportMbox(w http.ResponseWriter, r *http.Request) {
 		h.Set("Cache-Control", "private, no-store")
 	}}
 	n := 0
-	err := s.pool.With(sessionFrom(r.Context()).ID, s.creds(sessionFrom(r.Context())), func(c *imapclient.Client) (err error) {
+	err := s.pool.With(sessionFrom(r.Context()).ID, s.imapCfg(sessionFrom(r.Context())), s.creds(sessionFrom(r.Context())), func(c *imapclient.Client) (err error) {
 		n, err = mail.WriteMbox(c, folder, uids, out)
 		return err
 	})

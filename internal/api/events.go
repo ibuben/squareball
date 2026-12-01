@@ -79,7 +79,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		default: // событие уже ждёт отправки
 		}
 	}
-	c, err := mail.DialIMAPWatch(&s.cfg.IMAP, s.creds(sess), &imapclient.UnilateralDataHandler{
+	c, err := mail.DialIMAPWatch(s.imapCfg(sess), s.creds(sess), &imapclient.UnilateralDataHandler{
 		Expunge: func(uint32) { notify() },
 		Mailbox: func(d *imapclient.UnilateralDataMailbox) {
 			if d.NumMessages != nil {

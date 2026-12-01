@@ -30,7 +30,8 @@ async function submit() {
   } catch (e) {
     const code = e instanceof ApiError ? e.code : ''
     error.value = code === 'auth.locked' ? t('login.locked')
-      : code === 'mail.unavailable' ? t('login.unavailable') : t('login.failed')
+      : code === 'mail.unavailable' ? t('login.unavailable')
+      : code === 'auth.no_server' ? t('login.noServer') : t('login.failed')
     password.value = ''
   } finally {
     busy.value = false

@@ -16,6 +16,7 @@ import (
 	"github.com/emersion/go-sasl"
 
 	"github.com/ibuben/squareball/internal/config"
+	"github.com/ibuben/squareball/internal/netguard"
 )
 
 // ErrAuth — неверный логин или пароль (ответ сервера NO на LOGIN/AUTHENTICATE).
@@ -59,8 +60,7 @@ func DialIMAPWatch(cfg *config.IMAP, cr Creds, h *imapclient.UnilateralDataHandl
 		return nil, err
 	}
 	opts := &imapclient.Options{TLSConfig: tc, UnilateralDataHandler: h}
-	dialer := &net.Dialer{Timeout: cfg.Timeout}
-	conn, err := dialer.Dial("tcp", cfg.Addr())
+	conn, err := dial(cfg.Endpoint, cfg.Timeout)
 	if err != nil {
 		return nil, fmt.Errorf("imap connect: %w", err)
 	}
@@ -133,7 +133,11 @@ func NewPool(cfg *config.IMAP) *Pool {
 }
 
 // With выполняет fn на соединении сессии; при обрыве переподключается один раз.
-func (p *Pool) With(sessionID string, cr Creds, fn func(c *imapclient.Client) error) error {
+// cfg — сервер сессии (nil — из конфига пула).
+func (p *Pool) With(sessionID string, cfg *config.IMAP, cr Creds, fn func(c *imapclient.Client) error) error {
+	if cfg == nil {
+		cfg = p.cfg
+	}
 	var e *entry
 	for {
 		p.mu.Lock()
@@ -153,7 +157,7 @@ func (p *Pool) With(sessionID string, cr Creds, fn func(c *imapclient.Client) er
 	defer e.mu.Unlock()
 	for attempt := 0; attempt < 2; attempt++ {
 		if e.c == nil || e.c.State() == imap.ConnStateLogout || e.c.State() == imap.ConnStateNone {
-			c, err := DialIMAP(p.cfg, cr)
+			c, err := DialIMAP(cfg, cr)
 			if err != nil {
 				return err
 			}
@@ -222,6 +226,16 @@ func (p *Pool) reaper() {
 			p.Close(id)
 		}
 	}
+}
+
+// dial открывает TCP-соединение; для серверов, найденных по MX, — только
+// с публичными адресами (если администратор не разрешил внутренние сети).
+func dial(e config.Endpoint, timeout time.Duration) (net.Conn, error) {
+	d := &net.Dialer{Timeout: timeout}
+	if e.PublicOnly {
+		d = netguard.Dialer(timeout)
+	}
+	return d.Dial("tcp", e.Addr())
 }
 
 func tlsClient(conn net.Conn, tc *tls.Config) net.Conn {

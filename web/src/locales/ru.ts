@@ -9,6 +9,7 @@ const dict: Record<Key, string> = {
   'login.failed': 'Неверный адрес или пароль',
   'login.locked': 'Слишком много попыток. Попробуйте позже',
   'login.unavailable': 'Почтовый сервер недоступен',
+  'login.noServer': 'Не удалось найти почтовый сервер для этого адреса',
   'login.language': 'Язык',
   'nav.mail': 'Почта',
   'nav.contacts': 'Контакты',

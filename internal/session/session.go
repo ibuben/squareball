@@ -37,6 +37,9 @@ type Session struct {
 	LastSeen  time.Time
 	RemoteIP  string
 	UserAgent string
+	// MailHost — внешний сервер, найденный по MX (режим autodiscover); пусто —
+	// imap/smtp из конфига.
+	MailHost string
 
 	cipherPass []byte
 	keyHash    [32]byte // в хранилище только хэш ключа из cookie
@@ -105,9 +108,14 @@ func b64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
 
 // Create создаёт сессию и возвращает значение cookie.
 func (m *Manager) Create(mailbox, password string, mode ext.AuthMode, source, ip, ua string) (*Session, string, error) {
+	return m.CreateOn("", mailbox, password, mode, source, ip, ua)
+}
+
+// CreateOn — Create для сессии на внешнем сервере mailHost (пусто — сервер из конфига).
+func (m *Manager) CreateOn(mailHost, mailbox, password string, mode ext.AuthMode, source, ip, ua string) (*Session, string, error) {
 	now := time.Now()
 	s := &Session{
-		ID: b64(randBytes(24)), Mailbox: mailbox, AuthMode: mode, Source: source,
+		ID: b64(randBytes(24)), Mailbox: mailbox, AuthMode: mode, Source: source, MailHost: mailHost,
 		CSRF: b64(randBytes(24)), Created: now, LastSeen: now, RemoteIP: ip, UserAgent: ua,
 		cookieKey: randBytes(32),
 	}

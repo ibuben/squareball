@@ -19,6 +19,7 @@ import (
 
 	"github.com/ibuben/squareball/ext"
 	"github.com/ibuben/squareball/internal/config"
+	"github.com/ibuben/squareball/internal/discover"
 	"github.com/ibuben/squareball/internal/mail"
 	"github.com/ibuben/squareball/internal/netguard"
 	"github.com/ibuben/squareball/internal/session"
@@ -56,6 +57,8 @@ type Server struct {
 
 	spellEngine string         // browser | hunspell | off (hunspell без словарей → browser)
 	spell       *spell.Checker // только при engine: hunspell
+
+	finder *discover.Finder // режим autodiscover; nil — выключен
 
 	contactSource ext.ContactSource // внешние адресные книги (адаптер)
 	sessionSecret []byte            // для ключа шифрования паролей внешних книг
@@ -105,6 +108,7 @@ func New(o Options) (*Server, error) {
 		s.trusted = append(s.trusted, n)
 	}
 	s.pool = mail.NewPool(&cfg.IMAP)
+	s.finder = newFinder(cfg)
 	var err error
 	s.sessions, err = session.NewManager(o.SessionSecret, cfg.Session.IdleTimeout, cfg.Session.AbsoluteTimeout, s.pool.Close)
 	if err != nil {
@@ -338,7 +342,7 @@ func (s *Server) sameOrigin(r *http.Request) bool {
 // withIMAP выполняет операцию на IMAP-соединении сессии и переводит ошибки в HTTP.
 func (s *Server) withIMAP(w http.ResponseWriter, r *http.Request, fn func(c *imapclient.Client) error) bool {
 	sess := sessionFrom(r.Context())
-	err := s.pool.With(sess.ID, s.creds(sess), fn)
+	err := s.pool.With(sess.ID, s.imapCfg(sess), s.creds(sess), fn)
 	if err == nil {
 		return true
 	}

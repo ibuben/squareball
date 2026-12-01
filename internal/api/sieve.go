@@ -34,7 +34,7 @@ func (s *Server) sieveCreds(sess *session.Session) (sieve.Creds, bool) {
 
 // withSieve открывает соединение ManageSieve на время одного запроса.
 func (s *Server) withSieve(w http.ResponseWriter, r *http.Request, fn func(c *sieve.Client) error) bool {
-	if !s.cfg.Sieve.Enabled {
+	if !s.cfg.Sieve.Enabled || remote(sessionFrom(r.Context())) {
 		writeErr(w, http.StatusNotFound, "sieve.disabled", "")
 		return false
 	}

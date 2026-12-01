@@ -32,6 +32,7 @@ type Config struct {
 	IMAP       IMAP                 `yaml:"imap"`
 	SMTP       SMTP                 `yaml:"smtp"`
 	Sieve      Sieve                `yaml:"sieve"`
+	Discovery  Discovery            `yaml:"autodiscover"`
 	Password   Password             `yaml:"password"`
 	Identities Identities           `yaml:"identities"`
 	UI         UI                   `yaml:"ui"`
@@ -84,6 +85,9 @@ type Endpoint struct {
 	Port      int    `yaml:"port"`
 	Security  string `yaml:"security"` // tls | starttls | none
 	TLSVerify bool   `yaml:"tls_verify"`
+	// PublicOnly — соединяться только с публичными адресами (проверка после DNS
+	// на каждом соединении). Ставит ядро для серверов, найденных по MX; в YAML не задаётся.
+	PublicOnly bool `yaml:"-"`
 }
 
 func (e Endpoint) Addr() string { return net.JoinHostPort(e.Host, strconv.Itoa(e.Port)) }
@@ -128,6 +132,33 @@ type SMTP struct {
 type Sieve struct {
 	Enabled  bool `yaml:"enabled"`
 	Endpoint `yaml:",inline"`
+}
+
+// Discovery — режим автоопределения сервера: при входе по паролю домен из адреса
+// (info@c1.uz → c1.uz) ищется в DNS (MX, без MX — сам домен), и клиент входит
+// в IMAP и SMTP этого хоста по стандартным портам с TLS. Домены, которые
+// обслуживает свой сервер (local_domains, MX на imap.host / smtp.host / local_mx
+// или на адрес этой машины), и сессии из панели (SSO) идут на imap/smtp из конфига.
+type Discovery struct {
+	Enabled bool `yaml:"enabled"`
+	IMAP    struct {
+		Port     int    `yaml:"port"`
+		Security string `yaml:"security"` // tls | starttls
+	} `yaml:"imap"`
+	SMTP struct {
+		Port     int    `yaml:"port"`
+		Security string `yaml:"security"` // tls | starttls
+	} `yaml:"smtp"`
+	TLSVerify bool `yaml:"tls_verify"`
+	// MaxHosts — сколько MX-хостов пробовать по порядку приоритета.
+	MaxHosts int           `yaml:"max_hosts"`
+	Timeout  time.Duration `yaml:"timeout"` // DNS-запросы при входе
+	// LocalDomains — домены своего сервера: всегда imap/smtp из конфига, без DNS.
+	LocalDomains []string `yaml:"local_domains"`
+	// LocalMX — имена MX, которые означают свой сервер (кроме imap.host и smtp.host).
+	LocalMX []string `yaml:"local_mx"`
+	// AllowPrivateNetworks — разрешить найденные серверы во внутренних сетях.
+	AllowPrivateNetworks bool `yaml:"allow_private_networks"`
 }
 
 // Identities — какие адреса отправителя пользователь может задавать сам.
@@ -353,6 +384,13 @@ func Defaults() *Config {
 	c.Sieve.Port = 4190
 	c.Sieve.Security = "starttls"
 	c.Sieve.TLSVerify = true
+	c.Discovery.IMAP.Port = 993
+	c.Discovery.IMAP.Security = "tls"
+	c.Discovery.SMTP.Port = 465
+	c.Discovery.SMTP.Security = "tls"
+	c.Discovery.TLSVerify = true
+	c.Discovery.MaxHosts = 3
+	c.Discovery.Timeout = 5 * time.Second
 	c.Identities.Level = "single"
 	c.Password.Driver = "none"
 	c.Password.Policy.MinLength = 10
@@ -456,6 +494,25 @@ func (c *Config) Validate() error {
 	checkEndpoint("smtp", c.SMTP.Endpoint, "tls", "starttls", "none")
 	if c.Sieve.Enabled {
 		checkEndpoint("sieve", c.Sieve.Endpoint, "starttls", "none")
+	}
+	if d := c.Discovery; d.Enabled {
+		for name, e := range map[string]struct {
+			port int
+			sec  string
+		}{"imap": {d.IMAP.Port, d.IMAP.Security}, "smtp": {d.SMTP.Port, d.SMTP.Security}} {
+			if e.port <= 0 || e.port > 65535 {
+				add("autodiscover.%s.port: invalid", name)
+			}
+			if !contains([]string{"tls", "starttls"}, e.sec) {
+				add("autodiscover.%s.security: must be tls or starttls", name)
+			}
+		}
+		if d.MaxHosts < 1 || d.MaxHosts > 10 {
+			add("autodiscover.max_hosts: must be 1..10")
+		}
+		if d.Timeout <= 0 || d.Timeout > time.Minute {
+			add("autodiscover.timeout: must be 1s..1m")
+		}
 	}
 	if c.Metrics.Listen != "" {
 		if _, _, err := net.SplitHostPort(c.Metrics.Listen); err != nil {

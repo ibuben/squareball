@@ -76,9 +76,16 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 // --- вход и выход ------------------------------------------------------------
 
 func (s *Server) loginName(input string) (string, error) {
+	name, _, err := s.loginNames(input)
+	return name, err
+}
+
+// loginNames возвращает логин для своего сервера (по login.username_format)
+// и полный адрес local@domain, введённый пользователем (с доменом по умолчанию).
+func (s *Server) loginNames(input string) (name, addr string, err error) {
 	u := strings.TrimSpace(strings.ToLower(input))
 	if u == "" {
-		return "", errors.New("empty")
+		return "", "", errors.New("empty")
 	}
 	if !strings.Contains(u, "@") && s.cfg.Login.DefaultDomain != "" {
 		u += "@" + strings.ToLower(s.cfg.Login.DefaultDomain)
@@ -92,11 +99,11 @@ func (s *Server) loginName(input string) (string, error) {
 			}
 		}
 		if !ok {
-			return "", errors.New("domain not allowed")
+			return "", "", errors.New("domain not allowed")
 		}
 	}
 	r := strings.NewReplacer("%u", u, "%l", local, "%d", domain)
-	return r.Replace(s.cfg.Login.UsernameFormat), nil
+	return r.Replace(s.cfg.Login.UsernameFormat), u, nil
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -113,8 +120,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "csrf", "")
 		return
 	}
-	user, err := s.loginName(in.Username)
+	user, addr, err := s.loginNames(in.Username)
 	if err != nil {
+		writeErr(w, http.StatusUnauthorized, "auth.failed", "")
+		return
+	}
+	if s.finder != nil && !strings.Contains(addr, "@") {
+		// Без домена сервер не найти: нужен полный адрес или login.default_domain.
 		writeErr(w, http.StatusUnauthorized, "auth.failed", "")
 		return
 	}
@@ -123,19 +135,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, "auth.locked", "")
 		return
 	}
-	c, err := mail.DialIMAP(&s.cfg.IMAP, mail.Creds{Username: user, Password: in.Password})
+	c, host, err := s.loginDial(r.Context(), addr, user, in.Password)
 	if err != nil {
-		if errors.Is(err, mail.ErrAuth) {
-			s.audit.Info("login failed", "mailbox", user, "ip", ip)
+		switch {
+		case errors.Is(err, mail.ErrAuth):
+			s.audit.Info("login failed", "mailbox", user, "ip", ip, "server", host)
 			writeErr(w, http.StatusUnauthorized, "auth.failed", "")
-		} else {
-			s.log.Error("imap unavailable at login", "err", err)
+		case errors.Is(err, errNoMailServer):
+			writeErr(w, http.StatusBadGateway, "auth.no_server", "")
+		default:
+			s.log.Error("imap unavailable at login", "err", err, "server", host)
 			writeErr(w, http.StatusBadGateway, "mail.unavailable", "")
 		}
 		return
 	}
 	s.loginUser.Reset(user)
-	sess, cookie, err := s.sessions.Create(user, in.Password, ext.AuthPassword, session.SourcePassword, ip, r.UserAgent())
+	mailbox := user
+	if host != "" {
+		mailbox = addr // на внешнем сервере ящик — полный адрес
+	}
+	sess, cookie, err := s.sessions.CreateOn(host, mailbox, in.Password, ext.AuthPassword, session.SourcePassword, ip, r.UserAgent())
 	if err != nil {
 		c.Close()
 		writeErr(w, http.StatusInternalServerError, "internal", "")
@@ -143,8 +162,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.pool.Adopt(sess.ID, c)
 	s.setCookie(w, cookie)
-	s.audit.Info("login", "mailbox", user, "source", "password", "ip", ip)
-	writeJSON(w, http.StatusOK, s.meBody(r, sess.Mailbox, sess.CSRF))
+	if host != "" {
+		s.audit.Info("login", "mailbox", mailbox, "source", "password", "ip", ip, "server", host)
+	} else {
+		s.audit.Info("login", "mailbox", user, "source", "password", "ip", ip)
+	}
+	writeJSON(w, http.StatusOK, s.meBody(r, sess))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -155,15 +178,15 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func (s *Server) meBody(r *http.Request, mailbox, csrf string) map[string]any {
-	pw := s.PasswordEnabled()
+func (s *Server) meBody(r *http.Request, sess *session.Session) map[string]any {
+	pw := s.PasswordEnabled() && !remote(sess)
 	return map[string]any{
-		"mailbox": mailbox,
-		"csrf":    csrf,
+		"mailbox": sess.Mailbox,
+		"csrf":    sess.CSRF,
 		"brand":   s.brandFor(r),
 		"features": map[string]any{
 			"password_change": pw,
-			"sieve":           s.cfg.Sieve.Enabled,
+			"sieve":           s.cfg.Sieve.Enabled && !remote(sess),
 			"spellcheck":      s.spellFeature(),
 			"contact_books":   s.contactSrc() != nil,
 		},
@@ -178,7 +201,7 @@ func (s *Server) meBody(r *http.Request, mailbox, csrf string) map[string]any {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
-	writeJSON(w, http.StatusOK, s.meBody(r, sess.Mailbox, sess.CSRF))
+	writeJSON(w, http.StatusOK, s.meBody(r, sess))
 }
 
 // --- папки и письма ------------------------------------------------------------
@@ -581,7 +604,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "send.not_allowed", "")
 		return
 	}
-	if err := mail.Send(&s.cfg.SMTP, cr, d.From.Email, rcpts, raw, d.DSN); err != nil {
+	if err := mail.Send(s.smtpCfg(sess), cr, d.From.Email, rcpts, raw, d.DSN); err != nil {
 		s.mailError(w, r, err)
 		return
 	}
@@ -591,7 +614,7 @@ func (s *Server) handleSend(w http.ResponseWriter, r *http.Request) {
 	// Копия в «Отправленные», флаг исходному письму, удаление черновика.
 	// Ошибки здесь не отменяют отправку.
 	warn := ""
-	_ = s.pool.With(sess.ID, s.creds(sess), func(c *imapclient.Client) error {
+	_ = s.pool.With(sess.ID, s.imapCfg(sess), s.creds(sess), func(c *imapclient.Client) error {
 		if s.cfg.SMTP.SaveSent {
 			fs, err := s.folders(c)
 			if err == nil {
@@ -673,7 +696,7 @@ func (s *Server) handleDiscardDraft(w http.ResponseWriter, r *http.Request) {
 // handlePasswordInfo отдаёт интерфейсу правила нового пароля.
 func (s *Server) handlePasswordInfo(w http.ResponseWriter, r *http.Request) {
 	pc, ok := s.passwordChanger()
-	if !ok {
+	if !ok || remote(sessionFrom(r.Context())) {
 		writeErr(w, http.StatusNotFound, "password.disabled", "")
 		return
 	}
@@ -695,7 +718,7 @@ func (s *Server) ssoPasswordSkip(sess *session.Session, pc ext.PasswordChanger) 
 func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 	sess := sessionFrom(r.Context())
 	pc, ok := s.passwordChanger()
-	if !ok {
+	if !ok || remote(sessionFrom(r.Context())) {
 		writeErr(w, http.StatusNotFound, "password.disabled", "")
 		return
 	}
@@ -732,7 +755,7 @@ func (s *Server) handlePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !caps.VerifiesCurrent && !ssoSkip {
-		c, err := mail.DialIMAP(&s.cfg.IMAP, mail.Creds{Username: sess.Mailbox, Password: in.Current})
+		c, err := mail.DialIMAP(s.imapCfg(sess), mail.Creds{Username: sess.Mailbox, Password: in.Current})
 		if err != nil {
 			if errors.Is(err, mail.ErrAuth) {
 				writeErr(w, http.StatusForbidden, "password.current", "")

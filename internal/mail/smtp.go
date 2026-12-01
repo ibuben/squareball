@@ -30,8 +30,7 @@ func Send(cfg *config.SMTP, cr Creds, from string, rcpts []string, raw []byte, d
 	if err != nil {
 		return err
 	}
-	dialer := &net.Dialer{Timeout: 15 * time.Second}
-	conn, err := dialer.Dial("tcp", cfg.Addr())
+	conn, err := dial(cfg.Endpoint, 15*time.Second)
 	if err != nil {
 		return fmt.Errorf("smtp connect: %w", err)
 	}

@@ -25,16 +25,7 @@ func Public(ip net.IP) bool {
 func Client(timeout time.Duration, allowPrivate bool) *http.Client {
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	if !allowPrivate {
-		d.Control = func(_, address string, _ syscall.RawConn) error {
-			host, _, err := net.SplitHostPort(address)
-			if err != nil {
-				return err
-			}
-			if ip := net.ParseIP(host); ip == nil || !Public(ip) {
-				return ErrPrivate
-			}
-			return nil
-		}
+		d = Dialer(10 * time.Second)
 	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	tr.DialContext = d.DialContext
@@ -50,4 +41,19 @@ func Client(timeout time.Duration, allowPrivate bool) *http.Client {
 			return nil
 		},
 	}
+}
+
+// Dialer — net.Dialer, который не соединяется с непубличными адресами.
+// Адрес проверяется после разрешения имени, на каждом соединении.
+func Dialer(timeout time.Duration) *net.Dialer {
+	return &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		if ip := net.ParseIP(host); ip == nil || !Public(ip) {
+			return ErrPrivate
+		}
+		return nil
+	}}
 }

@@ -160,7 +160,8 @@ func (s *Server) davCreds(r *http.Request, src ext.ContactSource, a store.DavAcc
 		acc = p.Account
 		acc.Trusted = true
 		if acc.Password == ext.PasswordSession {
-			if sess.AuthMode == ext.AuthImpersonation {
+			// Пароль чужого сервера (autodiscover) на книги своего не отправляем.
+			if sess.AuthMode == ext.AuthImpersonation || remote(sess) {
 				return acc, p.ReadOnly, errNoSessionPassword
 			}
 			if acc.Password, err = sess.Password(s.sessions); err != nil {

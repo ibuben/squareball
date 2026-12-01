@@ -62,7 +62,7 @@ func (s *Server) handleMDN(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusForbidden, "send.not_allowed", "")
 			return
 		}
-		if err := mail.Send(&s.cfg.SMTP, cr, sess.Mailbox, []string{m.MDNTo}, raw, false); err != nil {
+		if err := mail.Send(s.smtpCfg(sess), cr, sess.Mailbox, []string{m.MDNTo}, raw, false); err != nil {
 			s.mailError(w, r, err)
 			return
 		}

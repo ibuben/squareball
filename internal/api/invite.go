@@ -121,14 +121,14 @@ func (s *Server) handleInviteReply(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "send.not_allowed", "")
 		return
 	}
-	if err := mail.Send(&s.cfg.SMTP, cr, self.Email, []string{to}, raw, false); err != nil {
+	if err := mail.Send(s.smtpCfg(sess), cr, self.Email, []string{to}, raw, false); err != nil {
 		s.mailError(w, r, err)
 		return
 	}
 	s.audit.Info("invite reply sent", "mailbox", sess.Mailbox, "to", to, "partstat", in.PartStat, "ip", s.ClientIP(r))
 
 	// Копия в «Отправленные» и пометка письма; ошибки здесь не отменяют ответ.
-	_ = s.pool.With(sess.ID, s.creds(sess), func(c *imapclient.Client) error {
+	_ = s.pool.With(sess.ID, s.imapCfg(sess), s.creds(sess), func(c *imapclient.Client) error {
 		if s.cfg.SMTP.SaveSent {
 			if fs, err := s.folders(c); err == nil {
 				if sent := mail.FolderByRole(fs, mail.RoleSent); sent != "" {

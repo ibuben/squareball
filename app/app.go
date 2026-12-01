@@ -152,6 +152,10 @@ func check(path string) error {
 		return fmt.Errorf("smtp %s: %w", cfg.SMTP.Addr(), err)
 	}
 	fmt.Printf("smtp %s (%s): reachable\n", cfg.SMTP.Addr(), cfg.SMTP.Security)
+	if d := cfg.Discovery; d.Enabled {
+		fmt.Printf("autodiscover: on, imap %d (%s), smtp %d (%s), local domains %v\n",
+			d.IMAP.Port, d.IMAP.Security, d.SMTP.Port, d.SMTP.Security, d.LocalDomains)
+	}
 	return nil
 }
 

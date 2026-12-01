@@ -8,6 +8,7 @@ const dict = {
   'login.failed': 'Wrong address or password',
   'login.locked': 'Too many attempts. Try again later',
   'login.unavailable': 'Mail server is unavailable',
+  'login.noServer': 'No mail server found for this address',
   'login.language': 'Language',
   'nav.mail': 'Mail',
   'nav.contacts': 'Contacts',

@@ -27,6 +27,22 @@ smtp:
 #   enabled: true
 #   port: 4190
 
+# Автоопределение сервера по адресу: при входе info@c1.uz клиент ищет MX домена c1.uz
+# (без MX — сам домен) и входит в IMAP и SMTP найденного хоста с SSL. Домены своего
+# сервера (local_domains, MX на imap.host / smtp.host / local_mx или на адрес этой
+# машины) и вход из панели (SSO) идут, как раньше, на imap/smtp выше.
+# Для внешних ящиков выключены фильтры Sieve, смена пароля и пресеты книг с паролем ящика.
+# autodiscover:
+#   enabled: true
+#   imap: { port: 993, security: tls }
+#   smtp: { port: 465, security: tls }
+#   tls_verify: true                # сертификат должен совпадать с именем MX
+#   max_hosts: 3                    # сколько MX пробовать по приоритету
+#   timeout: 5s                     # DNS при входе
+#   local_domains: [example.com]    # домены панели — всегда свой сервер
+#   local_mx: [mx.example.com]      # имена MX своего сервера, кроме imap.host и smtp.host
+#   allow_private_networks: false   # серверы во внутренних сетях запрещены
+
 # Смена пароля — docs/password.md.
 # password:
 #   driver: exec                    # none | exec | http | имя адаптера
