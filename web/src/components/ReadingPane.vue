@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Archive, ArrowDown, ArrowLeft, BellRing, Code, Download, FileArchive, Flag, Forward, ImageOff, MailOpen, Paperclip, Pencil,
   Printer, Reply, ReplyAll, ShieldAlert, Trash2,
@@ -25,31 +25,55 @@ const files = computed(() => (msg.value?.attachments ?? []).filter((a) => !a.inl
 const srcdoc = computed(() => {
   if (!state.current) return ''
   // Письмо — в iframe sandbox без allow-scripts. <base target=_blank> открывает ссылки во вкладке.
+  // min-width писем (таблицы на 600px) не должен раздвигать страницу шире экрана.
   return `<!doctype html><html><head><meta charset="utf-8"><base target="_blank">
 <style>
   html,body{margin:0;background:#fff;color:#1d2330}
-  body{font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding:14px 16px 18px;overflow-wrap:anywhere}
-  img{max-width:100%;height:auto} table{max-width:100%}
+  body{font:14px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif;padding:14px 16px 18px;overflow-wrap:anywhere;word-break:break-word}
+  img,svg,video,canvas{max-width:100%!important;height:auto!important}
+  table{max-width:100%!important;height:auto!important}
+  td,th,div,p,center,blockquote,h1,h2,h3,span,a{max-width:100%!important}
+  td,th,h1,h2,h3{white-space:normal!important}
+  body *{min-width:0!important;box-sizing:border-box}
   blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #c9d2e3;color:#4b5565}
   pre{white-space:pre-wrap}
 </style></head><body>${state.current.body_html}</body></html>`
 })
 
-function fit() {
+// Ширина вёрстки письма до масштабирования. Сбрасывается при смене письма и повороте экрана.
+let natural = 0
+function fit(remeasure = false) {
   const f = frame.value
   const doc = f?.contentDocument
-  if (!f || !doc?.body) return
-  f.style.height = `${doc.documentElement.scrollHeight}px`
+  const root = doc?.documentElement
+  if (!f || !root || !doc.body) return
+  const avail = f.clientWidth
+  if (avail < 2) return
+  if (remeasure || !natural) {
+    const prev = root.style.zoom
+    root.style.zoom = ''
+    natural = Math.max(doc.body.scrollWidth, root.scrollWidth)
+    root.style.zoom = prev
+  }
+  // Письмо с жёсткой шириной уже рамки уменьшаем целиком: колонки остаются, страница не растёт.
+  const scale = natural > avail + 1 ? Math.round((avail / natural) * 1000) / 1000 : 1
+  const zoom = scale < 1 ? String(scale) : ''
+  if (root.style.zoom !== zoom) root.style.zoom = zoom
+  const h = `${Math.ceil(root.getBoundingClientRect().height)}px`
+  if (f.style.height !== h) f.style.height = h
 }
 function onLoad() {
-  fit()
+  natural = 0
+  fit(true)
   const doc = frame.value?.contentDocument
-  if (doc) {
-    new ResizeObserver(fit).observe(doc.documentElement)
-    doc.querySelectorAll('img').forEach((img) => img.addEventListener('load', fit))
-  }
+  if (!doc) return
+  new ResizeObserver(() => fit(false)).observe(doc.documentElement)
+  doc.querySelectorAll('img').forEach((img) => img.addEventListener('load', () => fit(true)))
 }
-watch(srcdoc, () => nextTick(fit))
+function onResize() { fit(true) }
+onMounted(() => window.addEventListener('resize', onResize))
+onBeforeUnmount(() => window.removeEventListener('resize', onResize))
+watch(srcdoc, () => { natural = 0; nextTick(() => fit(true)) })
 
 const me = () => state.me?.mailbox.toLowerCase() ?? ''
 const notMe = (list: Address[] = []) => list.filter((a) => a.email.toLowerCase() !== me())
@@ -203,7 +227,7 @@ defineExpose({ reply, forward })
         </div>
 
         <div v-if="mdnAsk" class="banner" data-test="mdn-banner">
-          <BellRing :size="16" /> <span>{{ t('mdn.ask', { to: msg.mdn_to ?? '' }) }}</span>
+          <BellRing :size="16" /> <span class="banner-text">{{ t('mdn.ask', { to: msg.mdn_to ?? '' }) }}</span>
           <button class="btn" @click="mdn(true)">{{ t('mdn.send') }}</button>
           <button class="btn" @click="mdn(false)">{{ t('mdn.dontSend') }}</button>
         </div>
@@ -211,7 +235,7 @@ defineExpose({ reply, forward })
         <InviteCard v-if="msg.invite" :msg="msg" :inv="msg.invite" :view="state.current!.invite" />
 
         <div v-if="state.current!.blocked_images" class="banner">
-          <ImageOff :size="16" /> {{ t('read.images') }}
+          <ImageOff :size="16" /> <span class="banner-text">{{ t('read.images') }}</span>
           <button class="btn" @click="openMessage(msg.uid, true)">{{ t('read.showImages') }}</button>
         </div>
 
@@ -238,22 +262,28 @@ defineExpose({ reply, forward })
 </template>
 
 <style scoped>
-.reading { display: flex; flex-direction: column; min-width: 0; background: var(--pane); container-type: inline-size; }
+.reading { display: flex; flex-direction: column; min-width: 0; max-width: 100%; background: var(--pane); container-type: inline-size; overflow-x: clip; }
 .empty { margin: auto; text-align: center; color: var(--text-3); padding: 24px; }
 .hint { max-width: 320px; font-size: 12px; }
-.toolbar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.toolbar {
+  display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 12px;
+  border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none;
+}
+.toolbar::-webkit-scrollbar { display: none; }
+.toolbar .btn, .toolbar .icon-btn, .toolbar a.icon-btn { flex: none; }
 @container (max-width: 620px) { .toolbar .lbl { display: none; } .toolbar .btn { padding: 0 8px; } }
 .spacer { flex: 1; }
 .back { display: none; }
-.content { flex: 1; padding: 16px 22px 24px; }
-.subject { margin: 0 0 14px; font-size: 19px; line-height: 1.3; }
-.from { display: flex; gap: 12px; align-items: flex-start; }
-.who { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.date { flex: none; font-size: 12px; }
+.content { flex: 1; min-width: 0; padding: 16px 22px 24px; overflow-x: hidden; }
+.subject { margin: 0 0 14px; font-size: 19px; line-height: 1.3; overflow-wrap: anywhere; }
+.from { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.who { flex: 1; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
+.date { flex: none; font-size: 12px; white-space: nowrap; }
 .banner {
-  margin: 14px 0 0; display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+  margin: 14px 0 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; min-width: 0; padding: 8px 12px;
   border-radius: 8px; background: var(--pane-alt); border: 1px solid var(--border); color: var(--text-2);
 }
+.banner-text { flex: 1; min-width: 0; }
 .banner .btn { margin-left: auto; height: 26px; }
 .banner .btn + .btn { margin-left: 0; }
 .prio { display: inline-flex; vertical-align: 1px; margin-right: 4px; }
@@ -267,10 +297,13 @@ defineExpose({ reply, forward })
 }
 .file:hover { border-color: var(--accent); }
 .file.zip { color: var(--accent); border-style: dashed; }
-.body { display: block; width: 100%; min-height: 80px; border: 0; margin-top: 16px; border-radius: 8px; background: #fff; }
-:root:not([data-theme='dark']) .body { margin-left: -16px; width: calc(100% + 32px); }
+.body { display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 80px; border: 0; margin-top: 16px; border-radius: 8px; background: #fff; }
+:root:not([data-theme='dark']) .body { margin-left: -16px; width: calc(100% + 32px); max-width: calc(100% + 32px); }
 @media (max-width: 760px) {
   .back { display: inline-flex; }
-  .toolbar .btn { padding: 0 8px; }
+  .toolbar { gap: 2px; padding: 8px; }
+  .toolbar .lbl { display: none; }
+  .toolbar .btn { height: 28px; padding: 0 6px; }
+  .toolbar .icon-btn { width: 28px; height: 28px; }
 }
 </style>

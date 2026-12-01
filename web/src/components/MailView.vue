@@ -196,27 +196,33 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.shell { height: 100%; display: grid; grid-template-rows: 44px 1fr; }
-.top { display: flex; align-items: center; gap: 8px; padding: 0 10px 0 16px; background: var(--pane); border-bottom: 1px solid var(--border); }
-.brand { display: flex; align-items: center; color: var(--accent); min-width: 0; }
+.shell { height: 100%; max-width: 100%; min-width: 0; display: grid; grid-template-rows: 44px 1fr; overflow: clip; }
+.top { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 10px 0 16px; background: var(--pane); border-bottom: 1px solid var(--border); }
+.burger, .top > .icon-btn { flex: none; }
+.brand { display: flex; align-items: center; color: var(--accent); flex: 0 1 200px; min-width: 0; overflow: hidden; }
 /* Full logo as a silhouette, painted with the theme accent. */
 .brand-logo {
-  display: block; height: 32px; width: min(240px, 50vw); background: var(--accent);
+  display: block; height: 32px; width: 100%; max-width: 200px; background: var(--accent);
   mask-size: contain; mask-repeat: no-repeat; mask-position: left center;
   -webkit-mask-size: contain; -webkit-mask-repeat: no-repeat; -webkit-mask-position: left center;
 }
-.spacer { flex: 1; }
-.user { position: relative; }
-.userbtn { max-width: 240px; height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 15px; background: var(--pane-alt); }
+.spacer { flex: 1 1 8px; min-width: 0; }
+.user { position: relative; flex: 0 1 auto; min-width: 0; max-width: min(240px, 50%); display: flex; justify-content: flex-end; }
+.userbtn {
+  display: block; min-width: 0; max-width: 100%; overflow: hidden;
+  height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: 15px; background: var(--pane-alt);
+  line-height: 28px;
+}
+.userbtn .ellipsis { display: block; min-width: 0; }
 .menu { position: absolute; right: 0; top: 36px; z-index: 20; min-width: 200px; padding: 6px; background: var(--pane); border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); }
 .menu button { width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 8px; border: 0; background: none; border-radius: 6px; text-align: left; }
 .menu button:hover { background: var(--hover); }
 .menu hr { border: 0; border-top: 1px solid var(--border); margin: 6px 0; }
 .narrow { display: none !important; }
-.main { display: grid; grid-template-columns: 52px minmax(0, 1fr); min-height: 0; }
-.main > * { min-height: 0; }
-.panes { display: grid; min-height: 0; }
-.panes > * { min-height: 0; }
+.main { display: grid; grid-template-columns: 52px minmax(0, 1fr); min-height: 0; min-width: 0; max-width: 100%; }
+.main > * { min-height: 0; min-width: 0; }
+.panes { display: grid; min-height: 0; min-width: 0; max-width: 100%; }
+.panes > * { min-height: 0; min-width: 0; }
 .rail { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; background: var(--pane); border-right: 1px solid var(--border); }
 .rail .icon-btn { width: 38px; height: 38px; }
 .rail .icon-btn:disabled { opacity: 0.4; cursor: default; }
@@ -243,7 +249,7 @@ onBeforeUnmount(() => {
   .shell.drawer .scrim { display: block; position: fixed; inset: 44px 0 0 0; z-index: 24; background: rgba(0,0,0,.3); }
 }
 @media (max-width: 760px) {
-  .panes { grid-template-columns: 1fr !important; }
+  .panes { grid-template-columns: minmax(0, 1fr) !important; }
   .split { display: none; }
   .p-read { display: none; }
   .shell.reading .p-list { display: none; }

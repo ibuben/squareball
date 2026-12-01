@@ -43,7 +43,9 @@
    список на своём фоне — без явных цветов в тёмной теме текст сливается с фоном. */
 select option, select optgroup { background-color: var(--pane); color: var(--text); }
 select option:disabled { color: var(--text-3); }
-html, body, #app { height: 100%; margin: 0; }
+/* Ширина документа не должна превышать экран: иначе мобильный браузер
+   открывает страницу увеличенной и после обновления снова обрезает её. */
+html, body, #app { height: 100%; width: 100%; max-width: 100%; margin: 0; overflow: clip; }
 body {
   background: var(--bg);
   color: var(--text);
